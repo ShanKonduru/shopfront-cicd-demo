@@ -39,7 +39,8 @@
   "limits": {
     "maxFilesChanged": 3,
     "maxLinesChanged": 60,
-    "attemptsPerFailedRun": 1
+    "attemptsPerFailedRun": 1,
+    "prScopeOnly": true
   },
   "acceptedClassifications": [
     "code_defect"

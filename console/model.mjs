@@ -93,12 +93,16 @@ export function buildState({ runs, jobsByRun, prs, reviewsByPr, pendingByRun, me
     prShas.add(pr.head.sha);
     const isAgent = pr.head.ref.startsWith(AGENT_PREFIX);
     const run = latest(rerunsBySha.get(pr.head.sha));
+    if (pr.state === 'closed' && !pr.merged_at && !run) continue; // abandoned PR with no run left to show
     const jobs = run ? jobsByRun.get(run.id) ?? [] : [];
     const gates = gateStages(run, jobs);
     const decision = gates.at(-1)?.decision ?? null;
     const reviews = reviewsByPr.get(pr.number) ?? [];
-    const approvedBy = [...new Set(reviews.filter((r) => r.state === 'APPROVED').map((r) => r.user.login))];
-    const changesBy = [...new Set(reviews.filter((r) => r.state === 'CHANGES_REQUESTED').map((r) => r.user.login))];
+    // Each reviewer's latest approve / request-changes decision counts (comments don't change it).
+    const verdicts = new Map();
+    for (const r of reviews) if (['APPROVED', 'CHANGES_REQUESTED', 'DISMISSED'].includes(r.state)) verdicts.set(r.user.login, r.state);
+    const approvedBy = [...verdicts].filter(([, v]) => v === 'APPROVED').map(([u]) => u);
+    const changesBy = [...verdicts].filter(([, v]) => v === 'CHANGES_REQUESTED').map(([u]) => u);
     const merged = !!pr.merged_at;
     const stages = [
       { id: 'commit', label: isAgent ? 'Agent commit' : 'Commit + PR', status: 'passed', url: pr.html_url },
@@ -117,7 +121,9 @@ export function buildState({ runs, jobsByRun, prs, reviewsByPr, pendingByRun, me
     });
     if (pr.state === 'open') {
       const ownPr = pr.user.login === me.login;
-      if (!approvedBy.includes(me.login) && !ownPr && decision === 'GO') {
+      if (changesBy.length) {
+        decisions.push({ type: 'wait', pr: pr.number, title: pr.title, isAgent, text: `Changes requested by ${changesBy.join(', ')}: waiting for a new revision` });
+      } else if (!approvedBy.includes(me.login) && !ownPr && decision === 'GO') {
         decisions.push({ type: 'review', pr: pr.number, title: pr.title, isAgent, decision, text: isAgent ? 'Review the agent\'s proposed fix' : 'Review pull request' });
       } else if (approvedBy.length && decision === 'GO') {
         decisions.push({ type: 'merge', pr: pr.number, title: pr.title, isAgent, decision, text: 'Approved and GO: ready to merge' });

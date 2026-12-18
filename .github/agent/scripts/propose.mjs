@@ -145,6 +145,16 @@ ok = check('no protected paths touched (tests, gates, workflows, scripts, packag
 ok = check(`only allowlisted application paths (${policy.allowedPaths.join(', ')})`, outside.length === 0, outside.join(', ')) && ok;
 ok = check(`at most ${policy.limits.maxFilesChanged} files changed`, files.length <= policy.limits.maxFilesChanged, `${files.length} files`) && ok;
 ok = check(`at most ${policy.limits.maxLinesChanged} lines changed`, linesChanged <= policy.limits.maxLinesChanged, `${linesChanged} lines`) && ok;
+if (env.MODE === 'pr' && policy.limits.prScopeOnly !== false) {
+  // PR mode: the fix belongs to the PR, so it may only touch files the PR itself changed.
+  // The list comes from GitHub, not from the diagnose job (which ran the PR's code).
+  const prFiles = env.PR_FILES_OVERRIDE
+    ? env.PR_FILES_OVERRIDE.split(',')
+    : gh('api', `repos/${env.GITHUB_REPOSITORY}/pulls/${env.PR_NUMBER}/files?per_page=100`, '--jq', '.[].filename').split('\n').filter(Boolean);
+  const outOfScope = files.filter((f) => !prFiles.includes(f));
+  ok = check('PR mode: only files this pull request already changes', outOfScope.length === 0,
+    outOfScope.length ? `outside the PR: ${outOfScope.join(', ')}` : '') && ok;
+}
 ok = check('text edits only (no binary, create, delete, rename or mode changes)', !numstat.some((f) => f.binary) && !/(create|delete) mode|rename|mode change/.test(summary), summary) && ok;
 
 sh('git', ['fetch', '--no-tags', 'origin', env.HEAD_SHA]);

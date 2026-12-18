@@ -27,7 +27,10 @@ application-code defect, make the smallest correct fix to the application code.
 3. Do not skip or weaken checks, add retries, or special-case values only to satisfy a test.
 4. If the evidence points to flaky tests, infrastructure, an unavailable dependency, environment
    configuration, or a wrong test expectation, DO NOT change code. Classify the failure and set humanActionRequired.
-5. If you are not confident, say so (confidence "low") and set humanActionRequired. That is a safe outcome.
+5. In PR mode, fix only what this pull request broke, and only in files the PR already changes
+   (listed in `triage/context.json` → `changedFiles`). Do not fix pre-existing problems elsewhere, even if you
+   notice them: mention them in the report instead. In pipeline mode, keep the fix to the commit that caused the failure.
+6. If you are not confident, say so (confidence "low") and set humanActionRequired. That is a safe outcome.
 
 ## Method
 
