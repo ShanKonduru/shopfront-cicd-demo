@@ -1,0 +1,92 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Release Control Tower</title>
+  <link rel="stylesheet" href="/styles.css">
+</head>
+<body>
+  <header class="top">
+    <div class="brand">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2 3 7v10l9 5 9-5V7z" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="m8 12 3 3 5-6" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>
+      <div>
+        <h1>Release Control Tower</h1>
+        <a id="repo" class="sub" target="_blank" rel="noopener"></a>
+      </div>
+    </div>
+    <div class="top-right">
+      <span id="llm" class="chip" title="LLM used by the remediation agent (set by repository variables)"></span>
+      <button id="nightly" class="btn ghost" title="Runs the Nightly Regression workflow on main now (workflow_dispatch)">Start nightly regression</button>
+      <span id="live" class="live" title="Refreshes every few seconds from GitHub"><i></i><span>Live</span></span>
+      <span id="me" class="me"></span>
+    </div>
+  </header>
+
+  <main>
+    <section class="decisions">
+      <h2>Waiting for you <span id="decision-count" class="count"></span></h2>
+      <div id="decisions" class="decision-list"></div>
+    </section>
+
+    <section>
+      <div class="section-head">
+        <h2>Changes in flight</h2>
+        <div class="legend">
+          <span><i class="dot passed"></i>passed</span><span><i class="dot failed"></i>failed</span>
+          <span><i class="dot running"></i>running</span><span><i class="dot waiting"></i>needs a human</span><span><i class="dot pending"></i>not started</span>
+        </div>
+      </div>
+      <div id="journeys" class="journeys"><p class="empty">Loading from GitHub…</p></div>
+    </section>
+  </main>
+
+  <aside id="drawer" class="drawer" hidden>
+    <div class="drawer-panel" role="dialog" aria-modal="true" aria-labelledby="pr-title">
+      <header class="drawer-head">
+        <div>
+          <div id="pr-meta" class="sub"></div>
+          <h2 id="pr-title"></h2>
+        </div>
+        <button id="drawer-close" class="icon-btn" aria-label="Close">×</button>
+      </header>
+      <div id="pr-badges" class="badges"></div>
+      <nav class="tabs" role="tablist">
+        <button role="tab" data-tab="diagnosis" aria-selected="true">Diagnosis</button>
+        <button role="tab" data-tab="changes">Code changes</button>
+        <button role="tab" data-tab="readiness">Readiness packet</button>
+        <button role="tab" data-tab="reviews">Reviews</button>
+      </nav>
+      <div id="pr-body" class="drawer-body"></div>
+      <footer class="drawer-foot">
+        <textarea id="review-comment" rows="2" placeholder="Comment for the record (required to request changes)"></textarea>
+        <div class="actions">
+          <button id="act-approve" class="btn primary">Approve</button>
+          <button id="act-changes" class="btn">Request changes</button>
+          <button id="act-close" class="btn danger-ghost">Close without merging</button>
+          <span class="spacer"></span>
+          <button id="act-merge" class="btn go">Merge</button>
+        </div>
+        <p id="foot-note" class="note"></p>
+      </footer>
+    </div>
+  </aside>
+
+  <div id="dialog" class="drawer" hidden>
+    <div class="dialog-panel" role="dialog" aria-modal="true" aria-labelledby="dlg-title">
+      <h2 id="dlg-title"></h2>
+      <div id="dlg-body"></div>
+      <textarea id="dlg-comment" rows="2" placeholder="Comment for the record (optional)"></textarea>
+      <div class="actions">
+        <button id="dlg-cancel" class="btn ghost">Cancel</button>
+        <span class="spacer"></span>
+        <button id="dlg-reject" class="btn danger-ghost">Reject</button>
+        <button id="dlg-approve" class="btn go">Approve promotion</button>
+      </div>
+    </div>
+  </div>
+
+  <div id="toasts" class="toasts" aria-live="polite"></div>
+  <script type="module" src="/app.js"></script>
+</body>
+</html>

@@ -10,9 +10,25 @@ Agent Triage ≈ __ min · Nightly Regression ≈ __ min · Release (until appro
 
 - [ ] `bash scripts/demo/reset-demo.sh`. Afterwards `main` = `demo-start`, there are no open demo or agent PRs, and the latest Release run is NO-GO.
 - [ ] `gh secret list` shows `AZURE_API_KEY` and `AZURE_ENDPOINT`, and `gh variable list` shows `AZURE_DEPLOYMENT=gpt-4.1`. Check the Azure deployment's quota.
+- [ ] Start the console: `npm run console`, then open http://localhost:4800. The header must show your GitHub login and `Agent LLM: azure · gpt-4.1`.
+- [ ] VS Code: open the repo on `main` (pulled), with the **GitHub Pull Requests** extension signed in.
 - [ ] Open these tabs: repo home · Actions · `gates/policy.json` · `.github/agent/policy.json` · `tests/regression/extended/tax-jurisdictions.test.js`
 - [ ] Have the fallback recording and screenshots ready (one per segment), labeled **"Recorded rehearsal, <date>"**
 - [ ] Check githubstatus.com. If Actions is degraded, plan to use the recording and say so.
+
+## The three views
+
+| View | Used for | Never used for |
+|---|---|---|
+| **VS Code** | Making the change, committing, pushing, opening the PR | Approvals |
+| **GitHub Actions** (browser) | Showing the real runs, logs, checks and the agent's PR: the system of record | Explaining status (the console does that) |
+| **Release Control Tower** (http://localhost:4800) | Following each change stage by stage, reading the agent's diagnosis and diff, and making every human decision: approve, request changes, merge, approve production | Anything GitHub doesn't record. Each button performs the real GitHub action as you. |
+
+Every stage in the console links to the matching GitHub page, so switch views by clicking, not by hunting through tabs.
+The console refuses to merge anything whose readiness check is not GO, and any agent-written code nobody has approved.
+
+**Say (when first showing the console):** "This is where people make decisions. It doesn't have its own approval system:
+when I approve here, GitHub records the approval under my name, and GitHub's branch rules still apply."
 
 ## Opening line
 
@@ -40,7 +56,9 @@ way the 07:00 schedule starts it. We'll come back to it at the end."
 
 ## 2. PR path (5 min)
 
-**Do:** `bash scripts/demo/open-pr.sh defect` and open the PR ("Show customer savings in the cart summary").
+**Do (VS Code):** create a branch, make the savings change in `backend/src/pricing.js` / `frontend/src/cart-view.js`, commit, push, and open the PR from the GitHub Pull Requests panel.
+**Fallback:** `bash scripts/demo/open-pr.sh defect` pushes the prepared branch ("Show customer savings in the cart summary") and opens the PR.
+**Then:** switch to the console. The PR appears under *Changes in flight* and its stages fill in live.
 
 **Show while it runs:** the PR's Checks tab. Build, static, unit and integration run in parallel. Smoke and
 core regression deploy the **built bundle** (digest verified) to an isolated environment.
@@ -79,7 +97,8 @@ agent PR shows the comment **"🤖 Agent fix verification: FIXED"** followed by 
 **Point at the fingerprints** at the bottom of the readiness packet: the `policy.json` and gate workflow fingerprints
 match the failing run's. Same policy, same gates.
 
-**Do:** approve and merge the agent PR (backup operator approves, or the driver approves since the agent authored it).
+**Do (console):** *Waiting for you* → **Review fix**. Walk the tabs: Diagnosis → Code changes → Readiness packet.
+Type a short comment, then **Approve** and **Merge into demo/pr-savings**. The toast shows "Recorded in GitHub as <you>". Click through to show the review in GitHub.
 The original PR re-runs and turns **GO**.
 
 **Say:** "A GO on a PR means it can be merged after review. It is not a production approval. Production promotion is a separate,
@@ -109,6 +128,7 @@ and opened a "human action required" issue instead.
 | Problem | Action | Say |
 |---|---|---|
 | Actions queue is slow | Narrate the gate YAML and policy while waiting; switch to the recording after 3 min | "Switching to a recorded rehearsal from <date> for time" |
+| Console won't load or shows Offline | Restart it (`npm run console`). If it still fails, approve and merge in GitHub's PR page and the environment approval on the Release run | "Same decision, same record: the console is just a cockpit over GitHub" |
 | Agent run is slow or fails | Show the triage summary. An `agent_failure` outcome is itself a guardrail: the original run stays failed | "If the agent can't safely diagnose, the pipeline stays failed and a human is paged" |
 | Agent proposes a different but valid fix | Fine. Review the diff live; the unchanged gates decide | "The gates are the arbiter, not the agent" |
 | Agent touches a protected path | Show the guard's ❌ checks and the "human action required" comment | "This is the guardrail working" |

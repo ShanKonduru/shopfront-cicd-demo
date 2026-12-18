@@ -82,6 +82,13 @@ npm run test:agent                         # runtime tests (scripted fake LLM, n
 node .github/agent/runtime/run-agent.mjs --agent code-remediation --repo . --env-file .env
 ```
 
+## Release Control Tower (local console for human decisions)
+
+`npm run console` → http://localhost:4800. It's a local web page that uses your `gh` login. It shows each change moving through the gates and the agent loop, the agent's diagnosis and diff,
+and every pending human decision. Approve, request changes, merge and production approval are the **real GitHub actions, performed as you**.
+GitHub's rules still apply and GitHub keeps the audit trail. The console adds two refusals of its own: no merge unless the readiness check is GO, and no merge of agent-written code
+until a human has approved that exact commit. It listens on localhost only and refuses cross-site requests.
+
 ## Two triggers, one controlled path
 
 [`agent-triage.yml`](.github/workflows/agent-triage.yml) runs on `workflow_run` when **PR Validation** or
