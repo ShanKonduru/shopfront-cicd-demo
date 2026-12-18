@@ -1,0 +1,9 @@
+# Gate definitions, thresholds, release policy, tests and agent guardrails are protected
+# configuration. Changes need review from the gate owners. Replace the handle below with
+# your gate-owner user or team before enabling "Require review from Code Owners".
+/.github/            @GATE_OWNER
+/gates/              @GATE_OWNER
+/tests/              @GATE_OWNER
+/scripts/            @GATE_OWNER
+/package.json        @GATE_OWNER
+/package-lock.json   @GATE_OWNER

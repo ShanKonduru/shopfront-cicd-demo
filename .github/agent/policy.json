@@ -1,0 +1,28 @@
+{
+  "description": "Guardrails for the CI remediation agent. Enforced by the propose job (not by the agent). Protected by CODEOWNERS.",
+  "enabled": true,
+  "triggerWorkflows": {
+    "PR Validation": { "workflowFile": "pr-validation.yml", "mode": "pr" },
+    "Nightly Regression": { "workflowFile": "nightly-regression.yml", "mode": "pipeline" }
+  },
+  "trustedEvents": ["pull_request", "schedule", "workflow_dispatch"],
+  "ignoreBranchPrefixes": ["agent/"],
+  "remediationBranchPrefix": "agent/fix-run-",
+  "allowedPaths": ["frontend/src/", "api/src/", "backend/src/"],
+  "protectedPaths": [
+    ".github/",
+    "gates/",
+    "tests/",
+    "scripts/",
+    "package.json",
+    "package-lock.json",
+    "CODEOWNERS"
+  ],
+  "limits": {
+    "maxFilesChanged": 3,
+    "maxLinesChanged": 60,
+    "attemptsPerFailedRun": 1,
+    "agentBudgetUsd": 3
+  },
+  "acceptedClassifications": ["code_defect"]
+}

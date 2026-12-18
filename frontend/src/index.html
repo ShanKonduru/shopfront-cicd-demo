@@ -1,0 +1,43 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Shopfront demo store</title>
+  <link rel="stylesheet" href="/styles.css">
+</head>
+<body>
+  <header>
+    <h1>Shopfront</h1>
+    <p class="muted">Demo store · test payments only</p>
+    <span class="badge">Cart: <b id="cart-count">0</b></span>
+  </header>
+  <main id="app">
+    <section>
+      <h2>Products</h2>
+      <ul id="products" class="grid"></ul>
+    </section>
+    <aside>
+      <h2>Your cart</h2>
+      <ul id="cart-lines"></ul>
+      <label>Ship to
+        <select id="jurisdiction">
+          <option value="CA">California</option>
+          <option value="CO">Colorado</option>
+          <option value="IL-CHI">Chicago, IL</option>
+          <option value="MN">Minnesota</option>
+          <option value="NY-NYC">New York City, NY</option>
+          <option value="OR">Oregon</option>
+          <option value="TX">Texas</option>
+          <option value="WA">Washington</option>
+        </select>
+      </label>
+      <label>Discount code <input id="discount" placeholder="SAVE10"></label>
+      <div id="summary"></div>
+      <button id="checkout" type="button" disabled>Place order (test card)</button>
+      <p id="status" role="status"></p>
+    </aside>
+  </main>
+  <script type="module" src="/app.js"></script>
+</body>
+</html>

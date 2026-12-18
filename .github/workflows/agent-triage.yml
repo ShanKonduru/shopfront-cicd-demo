@@ -1,0 +1,153 @@
+# Failure event -> agent triage. Runs from the default branch (trusted definition) whenever a
+# routed workflow fails. Three jobs with deliberately separated privileges:
+#   eligibility  read-only    is this run allowed to reach the agent? (trusted origin, no loops, dedupe)
+#   diagnose     read-only    collect evidence, run the agent; produces diagnosis + patch. No write token.
+#   propose      write        validate the patch against policy, push a branch, open a PR, re-run gates.
+#                             Never executes repository code.
+name: Agent Triage
+
+on:
+  workflow_run:
+    workflows: ['PR Validation', 'Nightly Regression']
+    types: [completed]
+
+permissions: {}
+
+concurrency:
+  group: agent-triage-${{ github.event.workflow_run.id }}
+  cancel-in-progress: false
+
+jobs:
+  eligibility:
+    name: Route failure to agent?
+    if: github.event.workflow_run.conclusion == 'failure'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    outputs:
+      eligible: ${{ steps.check.outputs.eligible }}
+      reason: ${{ steps.check.outputs.reason }}
+      run_id: ${{ steps.check.outputs.run_id }}
+      run_url: ${{ steps.check.outputs.run_url }}
+      workflow: ${{ steps.check.outputs.workflow }}
+      workflow_file: ${{ steps.check.outputs.workflow_file }}
+      event: ${{ steps.check.outputs.event }}
+      mode: ${{ steps.check.outputs.mode }}
+      head_sha: ${{ steps.check.outputs.head_sha }}
+      head_branch: ${{ steps.check.outputs.head_branch }}
+      base_branch: ${{ steps.check.outputs.base_branch }}
+      pr_number: ${{ steps.check.outputs.pr_number }}
+      fix_branch: ${{ steps.check.outputs.fix_branch }}
+    steps:
+      - uses: actions/checkout@v4 # default branch = trusted policy and scripts
+        with: { persist-credentials: false, sparse-checkout: .github/agent }
+      - id: check
+        env: { GH_TOKEN: '${{ github.token }}' }
+        run: node .github/agent/scripts/eligibility.mjs
+
+  diagnose:
+    name: Agent diagnosis (read-only)
+    needs: eligibility
+    if: needs.eligibility.outputs.eligible == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      actions: read
+    env:
+      RUN_ID: ${{ needs.eligibility.outputs.run_id }}
+      RUN_URL: ${{ needs.eligibility.outputs.run_url }}
+      WORKFLOW: ${{ needs.eligibility.outputs.workflow }}
+      TRIGGER_EVENT: ${{ needs.eligibility.outputs.event }}
+      MODE: ${{ needs.eligibility.outputs.mode }}
+      HEAD_SHA: ${{ needs.eligibility.outputs.head_sha }}
+      HEAD_BRANCH: ${{ needs.eligibility.outputs.head_branch }}
+      BASE_BRANCH: ${{ needs.eligibility.outputs.base_branch }}
+      PR_NUMBER: ${{ needs.eligibility.outputs.pr_number }}
+    steps:
+      - name: Check out the failing commit (same-repo only; enforced by eligibility)
+        uses: actions/checkout@v4
+        with: { ref: '${{ env.HEAD_SHA }}', fetch-depth: 50, persist-credentials: false }
+      - name: Load trusted agent config from the default branch (not from the failing commit)
+        uses: actions/checkout@v4
+        with: { path: .trusted, persist-credentials: false, sparse-checkout: .github/agent }
+      - uses: actions/setup-node@v4
+        with: { node-version: '24', cache: npm }
+      - run: npm ci
+      - name: Collect evidence from the failed run
+        env: { GH_TOKEN: '${{ github.token }}' }
+        run: bash .trusted/.github/agent/scripts/collect-evidence.sh
+      - name: Install Claude Code
+        run: npm install -g @anthropic-ai/claude-code
+      - name: Run remediation agent (no GitHub credentials in this step)
+        id: agent
+        continue-on-error: true
+        env:
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+          AGENT_MODEL: ${{ vars.AGENT_MODEL }}
+        run: |
+          test -n "$ANTHROPIC_API_KEY" || { echo "::error::ANTHROPIC_API_KEY secret is not configured"; exit 1; }
+          node .trusted/.github/agent/scripts/render-prompt.mjs .trusted/.github/agent/prompt.md > "$RUNNER_TEMP/prompt.txt"
+          budget=$(node -p "require('./.trusted/.github/agent/policy.json').limits.agentBudgetUsd")
+          claude -p "$(cat "$RUNNER_TEMP/prompt.txt")" \
+            --settings .trusted/.github/agent/claude-settings.json \
+            --permission-mode acceptEdits \
+            --max-budget-usd "$budget" \
+            ${AGENT_MODEL:+--model "$AGENT_MODEL"} \
+            --output-format json > "$RUNNER_TEMP/agent-result.json"
+          node -e 'const r=require(process.argv[1]); console.log(`agent finished: ${r.subtype ?? r.type}, turns=${r.num_turns}, cost=$${(r.total_cost_usd ?? 0).toFixed(2)}`); if (r.is_error) process.exit(1)' "$RUNNER_TEMP/agent-result.json"
+          test -f triage/diagnosis.json || { echo "::error::agent did not write triage/diagnosis.json"; exit 1; }
+      - name: Capture proposed patch (application changes only; guard re-checks in propose job)
+        if: always()
+        run: |
+          mkdir -p agent-output
+          git add -A -- . ':!triage' ':!.trusted'
+          git diff --cached --binary > agent-output/fix.patch
+          cp triage/diagnosis.json triage/diagnosis.md agent-output/ 2>/dev/null || true
+          cp "$RUNNER_TEMP/agent-result.json" agent-output/ 2>/dev/null || true
+          (cd triage && find . -type f | sort) > agent-output/evidence-index.txt
+          echo "patch: $(git diff --cached --stat | tail -n1)"
+          [ -f agent-output/diagnosis.md ] && cat agent-output/diagnosis.md >> "$GITHUB_STEP_SUMMARY" || true
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: agent-output, path: agent-output/, include-hidden-files: false }
+    outputs:
+      agent_status: ${{ steps.agent.outcome }}
+
+  propose:
+    name: Guarded proposal (write)
+    needs: [eligibility, diagnose]
+    if: always() && needs.eligibility.outputs.eligible == 'true'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      pull-requests: write
+      issues: write
+      actions: write
+    steps:
+      - name: Check out the default branch (trusted scripts; no repository code is executed)
+        uses: actions/checkout@v4
+        with: { fetch-depth: 0, token: '${{ secrets.AGENT_GH_TOKEN || github.token }}' }
+      - uses: actions/download-artifact@v4
+        continue-on-error: true
+        with: { name: agent-output, path: agent-output }
+      - name: Validate patch, open remediation PR, re-run the same gates
+        env:
+          GH_TOKEN: ${{ secrets.AGENT_GH_TOKEN || github.token }}
+          TOKEN_KIND: ${{ secrets.AGENT_GH_TOKEN && 'app' || 'github_token' }}
+          AGENT_STATUS: ${{ needs.diagnose.outputs.agent_status || needs.diagnose.result }}
+          OUTPUT_DIR: agent-output
+          RUN_ID: ${{ needs.eligibility.outputs.run_id }}
+          RUN_URL: ${{ needs.eligibility.outputs.run_url }}
+          WORKFLOW: ${{ needs.eligibility.outputs.workflow }}
+          WORKFLOW_FILE: ${{ needs.eligibility.outputs.workflow_file }}
+          MODE: ${{ needs.eligibility.outputs.mode }}
+          HEAD_SHA: ${{ needs.eligibility.outputs.head_sha }}
+          HEAD_BRANCH: ${{ needs.eligibility.outputs.head_branch }}
+          BASE_BRANCH: ${{ needs.eligibility.outputs.base_branch }}
+          PR_NUMBER: ${{ needs.eligibility.outputs.pr_number }}
+          FIX_BRANCH: ${{ needs.eligibility.outputs.fix_branch }}
+        run: node .github/agent/scripts/propose.mjs
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: 'agent-audit-${{ needs.eligibility.outputs.run_id }}', path: audit.json }

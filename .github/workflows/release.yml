@@ -1,0 +1,79 @@
+# Release path: every push to protected main builds ONE immutable candidate, runs the
+# full gate profile against it, and publishes GO/NO-GO. Only a GO candidate can reach the
+# production-like environment, and only after a human approves the 'production' environment.
+# The approved job deploys the SAME artifact digest that was tested; it never rebuilds.
+name: Release
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  actions: read
+  pull-requests: write
+
+concurrency:
+  group: release-main
+  cancel-in-progress: false
+
+jobs:
+  quality:
+    uses: ./.github/workflows/_quality-gates.yml
+    with:
+      profile: release
+
+  promote:
+    name: Promote to production (human approval)
+    needs: quality
+    if: needs.quality.outputs.decision == 'GO'
+    runs-on: ubuntu-latest
+    environment:
+      name: production
+    steps:
+      - uses: actions/checkout@v4
+        with: { persist-credentials: false }
+      - uses: actions/setup-node@v4
+        with: { node-version: '24' }
+      - uses: actions/download-artifact@v4
+        with: { name: release-bundle, path: bundle }
+      - uses: actions/download-artifact@v4
+        with: { name: readiness-packet, path: readiness }
+      - name: Verify this is the exact artifact that earned GO
+        run: |
+          tested="${{ needs.quality.outputs.artifact_sha256 }}"
+          evaluated=$(node -p "require('./readiness/readiness.json').artifact.sha256")
+          decision=$(node -p "require('./readiness/readiness.json').decision")
+          actual=$(sha256sum "bundle/$(node -p "require('./bundle/build-info.json').artifact")" | cut -d' ' -f1)
+          echo "tested=$tested evaluated=$evaluated actual=$actual decision=$decision"
+          [ "$decision" = "GO" ] && [ "$tested" = "$evaluated" ] && [ "$actual" = "$evaluated" ] \
+            || { echo "::error::Artifact or decision mismatch; refusing to promote"; exit 1; }
+      - name: Record approver identity
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh api "repos/${{ github.repository }}/actions/runs/${{ github.run_id }}/approvals" \
+            -q '[.[] | {approver: .user.login, state, comment, environments: [.environments[].name]}]' > approvals.json || echo '[]' > approvals.json
+          cat approvals.json
+      - name: Deploy approved artifact to production-like demo environment
+        run: bash scripts/ci/deploy-ephemeral.sh bundle production-demo
+      - name: Post-deploy smoke
+        run: mkdir -p reports && npm run test:smoke
+      - name: Promotion record
+        if: always()
+        run: |
+          {
+            echo "## Promotion record"
+            echo
+            echo "| Field | Value |"
+            echo "|---|---|"
+            echo "| Decision | $(node -p "require('./readiness/readiness.json').decision") |"
+            echo "| Artifact | \`$(node -p "require('./bundle/build-info.json').artifact")\` |"
+            echo "| sha256 | \`${{ needs.quality.outputs.artifact_sha256 }}\` |"
+            echo "| Commit | \`${{ github.sha }}\` |"
+            echo "| Approved by | $(node -p "require('./approvals.json').map(a => a.approver + ' (' + a.state + ')').join(', ') || 'n/a'") |"
+            echo "| Environment | ${DEPLOY_ENV_ID:-not deployed} |"
+            echo
+            echo "_Production-like demo environment on a disposable runner; no real production system is touched._"
+          } >> "$GITHUB_STEP_SUMMARY"

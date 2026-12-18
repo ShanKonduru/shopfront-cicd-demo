@@ -1,0 +1,11 @@
+node_modules/
+dist/
+reports/
+evidence/
+readiness/
+triage/
+agent-output/
+.trusted/
+fix-worktree/
+_prep/
+*.db

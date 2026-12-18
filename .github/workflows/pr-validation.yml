@@ -1,0 +1,22 @@
+# PR / check-in trigger. Runs the shared gates on every pull request.
+# Branch protection requires "quality / Release readiness (GO/NO-GO)" to pass before merge.
+name: PR Validation
+
+on:
+  pull_request:
+  workflow_dispatch: # used to re-run the same gates on an agent remediation branch
+
+permissions:
+  contents: read
+  actions: read
+  pull-requests: write # sticky readiness comment only
+
+concurrency:
+  group: pr-validation-${{ github.head_ref || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  quality:
+    uses: ./.github/workflows/_quality-gates.yml
+    with:
+      profile: pr

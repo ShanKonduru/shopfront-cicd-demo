@@ -1,0 +1,22 @@
+{
+  "name": "shopfront-demo",
+  "version": "1.4.0",
+  "private": true,
+  "description": "Three-tier e-commerce sample (frontend, API, backend + SQLite) used to demo governed CI/CD with an agent in the loop.",
+  "type": "module",
+  "engines": {
+    "node": ">=22.13"
+  },
+  "scripts": {
+    "start": "node api/src/main.js",
+    "build": "node scripts/build.mjs",
+    "static": "node scripts/ci/static-check.mjs",
+    "test:unit": "node --test --experimental-test-coverage --test-coverage-exclude=tests/** --test-coverage-exclude=scripts/** --test-reporter=spec --test-reporter-destination=stdout --test-reporter=./scripts/ci/evidence-reporter.mjs --test-reporter-destination=reports/unit.json \"tests/unit/**/*.test.js\"",
+    "test:integration": "node --test --test-reporter=spec --test-reporter-destination=stdout --test-reporter=./scripts/ci/evidence-reporter.mjs --test-reporter-destination=reports/integration.json \"tests/integration/*.test.js\"",
+    "test:smoke": "node --test --test-reporter=spec --test-reporter-destination=stdout --test-reporter=./scripts/ci/evidence-reporter.mjs --test-reporter-destination=reports/smoke.json \"tests/smoke/*.test.js\"",
+    "test:regression": "node --test --test-concurrency=1 --test-reporter=spec --test-reporter-destination=stdout --test-reporter=./scripts/ci/evidence-reporter.mjs --test-reporter-destination=reports/regression-core.json \"tests/regression/core/*.test.js\"",
+    "test:regression:extended": "node --test --test-concurrency=1 --test-reporter=spec --test-reporter-destination=stdout --test-reporter=./scripts/ci/evidence-reporter.mjs --test-reporter-destination=reports/regression-extended.json \"tests/regression/extended/*.test.js\"",
+    "test": "npm run static && npm run test:unit && npm run test:integration",
+    "verify:local": "node scripts/verify-local.mjs"
+  }
+}

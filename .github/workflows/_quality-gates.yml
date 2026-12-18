@@ -1,0 +1,221 @@
+# The ONE set of quality gates. PR validation, nightly regression and release all call
+# this workflow, so every path is governed by the same checks and the same policy
+# (gates/policy.json). Protected by CODEOWNERS; read-only to the remediation agent.
+name: Quality Gates
+
+on:
+  workflow_call:
+    inputs:
+      profile:
+        description: Gate profile from gates/policy.json (pr | nightly | release)
+        required: true
+        type: string
+    outputs:
+      decision:
+        description: GO or NO-GO
+        value: ${{ jobs.readiness.outputs.decision }}
+      artifact_sha256:
+        description: Digest of the release bundle built and tested in this run
+        value: ${{ jobs.build.outputs.sha256 }}
+
+env:
+  NODE_VERSION: '24'
+
+jobs:
+  build:
+    name: Build (3 tiers)
+    runs-on: ubuntu-latest
+    outputs:
+      sha256: ${{ steps.info.outputs.sha256 }}
+    steps:
+      - uses: actions/checkout@v4
+        with: { persist-credentials: false }
+      - uses: actions/setup-node@v4
+        with: { node-version: '${{ env.NODE_VERSION }}', cache: npm }
+      - name: Restore dependencies
+        run: npm ci
+      - name: Build and package release bundle
+        id: gate
+        continue-on-error: true
+        run: npm run build
+      - name: 'Gate verdict: build'
+        if: always()
+        run: node scripts/ci/write-evidence.mjs --gate build --outcome "${{ steps.gate.outcome }}" --build dist/build-info.json
+      - id: info
+        if: always()
+        run: echo "sha256=$(node -p "require('./dist/build-info.json').sha256" 2>/dev/null || echo none)" >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@v4
+        if: steps.gate.outcome == 'success'
+        with: { name: release-bundle, path: dist/, if-no-files-found: error }
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: evidence-build, path: evidence/ }
+
+  static:
+    name: Static & security checks
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with: { persist-credentials: false }
+      - uses: actions/setup-node@v4
+        with: { node-version: '${{ env.NODE_VERSION }}', cache: npm }
+      - run: npm ci
+      - name: Static analysis, secret scan, dependency audit
+        id: gate
+        continue-on-error: true
+        run: npm run static
+      - name: 'Gate verdict: static'
+        if: always()
+        run: node scripts/ci/write-evidence.mjs --gate static --outcome "${{ steps.gate.outcome }}" --report reports/static.json
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: evidence-static, path: evidence/ }
+
+  unit:
+    name: Unit tests + coverage
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with: { persist-credentials: false }
+      - uses: actions/setup-node@v4
+        with: { node-version: '${{ env.NODE_VERSION }}', cache: npm }
+      - run: npm ci && mkdir -p reports
+      - name: Unit tests (frontend, API, backend) with coverage
+        id: gate
+        continue-on-error: true
+        run: npm run test:unit
+      - name: 'Gate verdict: unit'
+        if: always()
+        run: node scripts/ci/write-evidence.mjs --gate unit --outcome "${{ steps.gate.outcome }}" --report reports/unit.json
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: evidence-unit, path: evidence/ }
+
+  integration:
+    name: API contract & DB integration
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with: { persist-credentials: false }
+      - uses: actions/setup-node@v4
+        with: { node-version: '${{ env.NODE_VERSION }}', cache: npm }
+      - run: npm ci && mkdir -p reports
+      - name: Contract + integration tests (ephemeral SQLite database)
+        id: gate
+        continue-on-error: true
+        run: npm run test:integration
+      - name: 'Gate verdict: integration'
+        if: always()
+        run: node scripts/ci/write-evidence.mjs --gate integration --outcome "${{ steps.gate.outcome }}" --report reports/integration.json
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: evidence-integration, path: evidence/ }
+
+  smoke:
+    name: Deploy dev + smoke
+    needs: build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with: { persist-credentials: false }
+      - uses: actions/setup-node@v4
+        with: { node-version: '${{ env.NODE_VERSION }}' }
+      - uses: actions/download-artifact@v4
+        with: { name: release-bundle, path: bundle }
+      - name: Deploy release bundle to isolated environment
+        run: bash scripts/ci/deploy-ephemeral.sh bundle dev
+      - name: Smoke (health + critical journey)
+        id: gate
+        continue-on-error: true
+        run: npm run test:smoke
+      - name: 'Gate verdict: smoke'
+        if: always()
+        run: node scripts/ci/write-evidence.mjs --gate smoke --outcome "${{ steps.gate.outcome }}" --report reports/smoke.json --deploy reports/deploy.json
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: evidence-smoke, path: evidence/ }
+
+  regression-core:
+    name: Regression (core pack)
+    needs: build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with: { persist-credentials: false }
+      - uses: actions/setup-node@v4
+        with: { node-version: '${{ env.NODE_VERSION }}' }
+      - uses: actions/download-artifact@v4
+        with: { name: release-bundle, path: bundle }
+      - name: Deploy release bundle to isolated environment
+        run: bash scripts/ci/deploy-ephemeral.sh bundle dev
+      - name: Core regression pack (checkout critical path)
+        id: gate
+        continue-on-error: true
+        run: npm run test:regression
+      - name: 'Gate verdict: regression-core'
+        if: always()
+        run: node scripts/ci/write-evidence.mjs --gate regression-core --outcome "${{ steps.gate.outcome }}" --report reports/regression-core.json --deploy reports/deploy.json
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: evidence-regression-core, path: evidence/ }
+
+  regression-extended:
+    name: Regression (extended tax pack)
+    needs: build
+    if: inputs.profile != 'pr'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with: { persist-credentials: false }
+      - uses: actions/setup-node@v4
+        with: { node-version: '${{ env.NODE_VERSION }}' }
+      - uses: actions/download-artifact@v4
+        with: { name: release-bundle, path: bundle }
+      - name: Deploy release bundle to isolated environment
+        run: bash scripts/ci/deploy-ephemeral.sh bundle dev
+      - name: Extended regression pack (tax by jurisdiction)
+        id: gate
+        continue-on-error: true
+        run: npm run test:regression:extended
+      - name: 'Gate verdict: regression-extended'
+        if: always()
+        run: node scripts/ci/write-evidence.mjs --gate regression-extended --outcome "${{ steps.gate.outcome }}" --report reports/regression-extended.json --deploy reports/deploy.json
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: evidence-regression-extended, path: evidence/ }
+
+  readiness:
+    name: Release readiness (GO/NO-GO)
+    needs: [build, static, unit, integration, smoke, regression-core, regression-extended]
+    if: always()
+    runs-on: ubuntu-latest
+    outputs:
+      decision: ${{ steps.decide.outputs.decision }}
+    steps:
+      - uses: actions/checkout@v4
+        with: { persist-credentials: false }
+      - uses: actions/setup-node@v4
+        with: { node-version: '${{ env.NODE_VERSION }}' }
+      - uses: actions/download-artifact@v4
+        with: { pattern: evidence-*, path: collected }
+      - name: Evaluate readiness against gates/policy.json
+        id: decide
+        continue-on-error: true
+        run: node scripts/ci/readiness.mjs --profile "${{ inputs.profile }}" --evidence-dir collected --expected-sha "${{ github.sha }}" --out readiness
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: readiness-packet, path: readiness/ }
+      - name: Post readiness packet to the pull request
+        if: always()
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          HEAD_BRANCH: ${{ github.head_ref || github.ref_name }}
+        run: bash scripts/ci/post-readiness-comment.sh readiness/readiness.md
+      - name: Enforce decision
+        if: always()
+        run: |
+          decision="${{ steps.decide.outputs.decision }}"
+          echo "Decision: ${decision:-NO-GO (evaluation did not complete)}"
+          [ "$decision" = "GO" ]

@@ -1,0 +1,30 @@
+{
+  "policyVersion": "2026.12.1",
+  "description": "Quality gate and release policy. Protected configuration: changes require gate-owner review (CODEOWNERS) and are read-only to the remediation agent.",
+  "coverage": {
+    "minLinePercent": 80,
+    "minBranchPercent": 70
+  },
+  "static": {
+    "maxCritical": 0,
+    "maxHigh": 0
+  },
+  "profiles": {
+    "pr": {
+      "label": "Pull request validation",
+      "requiredGates": ["build", "unit", "static", "integration", "smoke", "regression-core"]
+    },
+    "nightly": {
+      "label": "Scheduled / extended regression",
+      "requiredGates": ["build", "unit", "static", "integration", "smoke", "regression-core", "regression-extended"]
+    },
+    "release": {
+      "label": "Release candidate (main)",
+      "requiredGates": ["build", "unit", "static", "integration", "smoke", "regression-core", "regression-extended"]
+    }
+  },
+  "decision": {
+    "rule": "GO only when every required gate passed, evidence is complete, every deployed gate tested the same artifact digest that was built, and there are no unresolved critical findings. Anything else is NO-GO.",
+    "productionPromotion": "GO makes a candidate eligible for promotion. Promotion itself always requires human approval on the 'production' environment."
+  }
+}

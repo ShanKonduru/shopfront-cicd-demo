@@ -1,0 +1,24 @@
+# Failed pipeline with no new PR: the scheduled run executes the same gates plus the
+# extended regression pack against whatever is on the branch. workflow_dispatch runs the
+# identical job on cue (live demo) or on an agent remediation branch (re-verification).
+name: Nightly Regression
+
+on:
+  schedule:
+    - cron: '0 7 * * *' # 07:00 UTC daily
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  actions: read
+  pull-requests: write # sticky readiness comment on agent remediation PRs only
+
+concurrency:
+  group: nightly-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  quality:
+    uses: ./.github/workflows/_quality-gates.yml
+    with:
+      profile: nightly
