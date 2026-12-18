@@ -1,5 +1,5 @@
 import { createApiClient } from './api-client.js';
-import { addToCart, formatMoney, itemCount, removeFromCart, summaryRows } from './cart-view.js';
+import { addToCart, formatMoney, formatOrderNumber, itemCount, removeFromCart, summaryRows } from './cart-view.js';
 
 const api = createApiClient();
 const state = { products: [], cart: [], jurisdiction: 'CA', discountCode: '' };
@@ -76,7 +76,7 @@ async function checkout() {
   const status = $('status');
   try {
     const order = await api.placeOrder({ ...cartRequest(), paymentToken: 'tok_test_ok' });
-    status.textContent = `Order #${order.id} confirmed — ${formatMoney(order.totalCents)} charged to the test card.`;
+    status.textContent = `Order ${formatOrderNumber(order.id)} confirmed — ${formatMoney(order.totalCents)} charged to the test card.`;
     state.cart = [];
     refresh();
   } catch (err) {

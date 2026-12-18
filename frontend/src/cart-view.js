@@ -8,6 +8,12 @@ export function formatMoney(cents) {
   return `${sign}$${dollars}.${String(abs % 100).padStart(2, '0')}`;
 }
 
+// Customer-facing order reference, e.g. 42 -> "SF-000042".
+export function formatOrderNumber(id) {
+  if (!Number.isInteger(id) || id < 1) throw new RangeError('order id must be a positive integer');
+  return `SF-${String(id).padStart(6, '0')}`;
+}
+
 export function addToCart(cart, sku, quantity = 1) {
   const existing = cart.find((item) => item.sku === sku);
   if (existing) {

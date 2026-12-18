@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { addToCart, formatMoney, itemCount, removeFromCart, summaryRows } from '../../../frontend/src/cart-view.js';
+import { addToCart, formatMoney, formatOrderNumber, itemCount, removeFromCart, summaryRows } from '../../../frontend/src/cart-view.js';
 import { createApiClient } from '../../../frontend/src/api-client.js';
 
 test('formatMoney renders cents as US dollars', () => {
@@ -46,4 +46,10 @@ test('api client surfaces API errors with status and code', async () => {
   const api = createApiClient('http://shop.test', fakeFetch);
   assert.deepEqual(await api.products(), [{ sku: 'TEE-001' }]);
   await assert.rejects(api.placeOrder({}), { status: 402, code: 'payment_declined' });
+});
+
+test('formatOrderNumber pads order ids', () => {
+  assert.equal(formatOrderNumber(42), 'SF-000042');
+  assert.equal(formatOrderNumber(1234567), 'SF-1234567');
+  assert.throws(() => formatOrderNumber(0), RangeError);
 });
