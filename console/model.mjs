@@ -80,8 +80,10 @@ function latest(runs = []) {
 
 export function buildState({ runs, jobsByRun, prs, reviewsByPr, pendingByRun, me, repo, llm }) {
   const triageRuns = runs.filter((r) => r.name === 'Agent Triage');
+  // A completed run with no jobs never ran (e.g. a held pull_request run on a bot-opened PR that GitHub later failed): ignore it.
+  const ranNothing = (r) => r.status === 'completed' && jobsByRun.has(r.id) && jobsByRun.get(r.id).length === 0;
   // Runs GitHub held for approval (e.g. pull_request events from a bot PR) have no jobs: ignore them.
-  const gated = runs.filter((r) => GATED_WORKFLOWS.includes(r.name) && r.conclusion !== 'action_required');
+  const gated = runs.filter((r) => GATED_WORKFLOWS.includes(r.name) && r.conclusion !== 'action_required' && !ranNothing(r));
   const rerunsBySha = new Map();
   for (const r of gated) rerunsBySha.set(r.head_sha, [...(rerunsBySha.get(r.head_sha) ?? []), r]);
   const agentPrs = prs.filter((p) => p.head.ref.startsWith(AGENT_PREFIX));

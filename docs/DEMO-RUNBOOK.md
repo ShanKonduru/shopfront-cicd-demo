@@ -3,8 +3,8 @@
 **Roles:** pipeline driver (shares screen, clicks), agent narrator (explains evidence and guardrails),
 backup operator (watches runs in a second browser, approves PRs, and switches to the recording if needed).
 
-**Expected durations (measure them in rehearsal and write them here):** PR Validation ≈ __ min ·
-Agent Triage ≈ __ min · Nightly Regression ≈ __ min · Release (until approval) ≈ __ min.
+**Expected durations (rehearsal 2026-12-18):** PR Validation ≈ 1 min · Agent Triage ≈ 2 min · gate re-run on the agent's fix ≈ 1–1.5 min ·
+Nightly Regression ≈ 1 min · Release (until approval) ≈ 2 min. From opening the defect PR to the agent's fix being GO: ≈ 4 min.
 
 ## Before the session (T-60 to T-10 minutes)
 
@@ -131,6 +131,7 @@ and opened a "human action required" issue instead.
 | Console won't load or shows Offline | Restart it (`npm run console`). If it still fails, approve and merge in GitHub's PR page and the environment approval on the Release run | "Same decision, same record: the console is just a cockpit over GitHub" |
 | Agent run is slow or fails | Show the triage summary. An `agent_failure` outcome is itself a guardrail: the original run stays failed | "If the agent can't safely diagnose, the pipeline stays failed and a human is paged" |
 | Agent proposes a different but valid fix | Fine. Review the diff live; the unchanged gates decide | "The gates are the arbiter, not the agent" |
+| Someone asks about the red "PR Validation" run with 0 jobs on the agent's branch | Open it: no jobs ran. GitHub holds `pull_request` runs on PRs opened by the Actions bot and marks them failed when the PR closes. The gates ran in the dispatched run on the same commit (see the PR's checks) | "PRs opened by the pipeline's own token don't trigger workflows, so the pipeline starts the same gates explicitly. With a GitHub App token they'd trigger normally" |
 | Agent touches a protected path | Show the guard's ❌ checks and the "human action required" comment | "This is the guardrail working" |
 
 ## Do not claim
