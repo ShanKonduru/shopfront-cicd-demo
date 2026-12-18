@@ -41,4 +41,5 @@ application-code defect, make the smallest correct fix to the application code.
 4. For a code defect, make the minimal fix with edit_file. Then run the failing check(s) with run_check,
    plus `unit`, to confirm the fix and that nothing else broke. A check that still fails means you are not done.
 5. Call submit_diagnosis exactly once with all fields. Make reportMarkdown concise and customer-readable.
+   Describe only what your diff actually does (check it with git_diff first). Never claim changes you did not make.
    Do not commit or push. The pipeline proposes your change as a pull request after checking it.

@@ -112,14 +112,16 @@ function render(state) {
   $('#decisions').replaceChildren(...(state.decisions.length
     ? state.decisions.map(decisionEl)
     : [h('p', { class: 'empty' }, 'Nothing needs you right now. Agent fixes and production promotions that need a human appear here.')]));
-  $('#journeys').replaceChildren(...(state.journeys.length ? state.journeys.map(journeyEl) : [h('p', { class: 'empty' }, 'No pipeline activity yet.')]));
+  $('#journeys').replaceChildren(...(state.journeys.length ? state.journeys.map(journeyEl) : [h('p', { class: 'empty' }, 'No pipeline activity yet.')]),
+    ...(state.since ? [h('p', { class: 'note' }, `Showing open pull requests, the latest release and activity since ${new Date(state.since).toLocaleTimeString()}. `, h('a', { href: '/?all=1' }, 'Show all'), ' · ', ext(`https://github.com/${state.repo}/actions`, 'Full history in GitHub Actions'))] : []));
 }
 
 async function refresh(fresh = false) {
   const live = $('#live');
   live.classList.add('busy');
   try {
-    render(await api(`/api/state${fresh ? '?fresh=1' : ''}`));
+    const q = [fresh && 'fresh=1', new URLSearchParams(location.search).has('all') && 'all=1'].filter(Boolean).join('&');
+    render(await api(`/api/state${q ? `?${q}` : ''}`));
     live.classList.remove('stale');
     live.lastElementChild.textContent = 'Live';
   } catch (e) {
@@ -247,6 +249,15 @@ $('#dlg-reject').addEventListener('click', (e) => act(e.currentTarget, () => api
 
 $('#nightly').addEventListener('click', (e) => act(e.currentTarget, () => api('/api/nightly', {})));
 document.addEventListener('keydown', (e) => { if (e.key === 'Escape') { closeDrawer(); closeDialog(); } });
+
+// Deep link: #pr=12 opens that pull request's review panel; &tab=changes|readiness|reviews picks the tab.
+function openFromHash() {
+  const params = new URLSearchParams(location.hash.slice(1));
+  const n = Number(params.get('pr'));
+  if (n > 0) openDrawer(n).then(() => { const t = params.get('tab'); if (openPr && ['diagnosis', 'changes', 'readiness', 'reviews'].includes(t)) { tab = t; renderTab(); } });
+}
+window.addEventListener('hashchange', openFromHash);
+openFromHash();
 
 refresh();
 setInterval(() => { if (!document.hidden) refresh(); }, POLL_MS);

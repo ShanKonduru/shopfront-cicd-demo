@@ -12,7 +12,8 @@ read -r -p "Reset $(gh repo view --json nameWithOwner -q .nameWithOwner) to the 
 for n in $(gh pr list --state open --limit 100 --json number,headRefName -q '.[] | select(.headRefName | test("^(demo|agent)/")) | .number'); do
   gh pr close "$n" --comment "Demo reset."
 done
-for n in $(gh issue list --state open --limit 100 --search "Agent triage in:title" --json number -q '.[].number'); do
+# Issues the agent opens: "Agent triage: human action required" and "Remediation agent could not run".
+for n in $(gh issue list --state open --limit 100 --json number,title -q '.[] | select(.title | test("Agent triage|Remediation agent")) | .number'); do
   gh issue close "$n" --comment "Demo reset."
 done
 git fetch origin --tags --prune

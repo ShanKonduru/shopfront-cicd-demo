@@ -106,3 +106,33 @@ test('agent loop gives up cleanly when the model never submits', async () => {
   assert.equal(out.status, 'incomplete');
   assert.equal(out.diagnosis, null);
 });
+
+test('agent loop stops a model that keeps re-running checks and makes it submit', async () => {
+  const root = sandboxRepo();
+  const toolbox = createToolbox({ root, policy, allowEdits: true });
+  let ran = 0;
+  toolbox.tools.run_check.run = async ({ check }) => { ran += 1; return `check ${check}: exit 0 (PASS)`; };
+  const loopForever = Array.from({ length: 12 }, (_, k) => [{ id: `c${k}`, name: 'run_check', args: { check: k % 2 ? 'unit' : 'smoke' } }]);
+  // After the wrap-up refusal the scripted model submits, as a real model is told to.
+  const script = [[{ id: 'e', name: 'edit_file', args: { path: 'backend/src/tax.js', old_text: 'Math.floor', new_text: 'Math.round' } }], ...loopForever.slice(0, 5), [{ id: 's', name: 'submit_diagnosis', args: fullDiagnosis }]];
+  const out = await runAgentLoop({ llm: scriptedClient(script), system: 's', task: 't', toolbox, toolNames: Object.keys(toolbox.tools), limits: { maxTurns: 30, maxToolCalls: 40, maxTotalTokens: 1e6 } });
+  assert.equal(out.status, 'completed');
+  assert.equal(ran, 2, 'each check ran once; repeats returned the earlier result');
+  assert.ok(out.transcript.some((t) => t.type === 'wrap_up'), 'wrap-up was triggered');
+  assert.ok(out.transcript.some((t) => t.type === 'tool_call' && !t.ok && t.result.startsWith('ERROR: WRAP-UP')), 'further checks were refused');
+});
+
+test('agent loop enters wrap-up near the token budget', async () => {
+  const toolbox = createToolbox({ root: sandboxRepo(), policy, allowEdits: false });
+  const heavy = { describe: () => ({ provider: 'fake', model: 'heavy' }), createConversation: () => {
+    let i = 0;
+    const read = (id) => [{ id, name: 'read_file', args: { path: 'triage/context.json' } }];
+    const script = [read('1'), read('2'), read('3'), [{ id: '4', name: 'submit_diagnosis', args: { ...fullDiagnosis, classification: 'unknown', humanActionRequired: true } }]];
+    const next = async () => ({ text: '', toolCalls: script[i++] ?? [], usage: { inputTokens: 250, outputTokens: 0 }, finishReason: 'stop' });
+    return { start: next, continue: next, nudge: next };
+  } };
+  const out = await runAgentLoop({ llm: heavy, system: 's', task: 't', toolbox, toolNames: ['read_file', 'submit_diagnosis'], limits: { maxTurns: 10, maxToolCalls: 10, maxTotalTokens: 1000 } });
+  assert.equal(out.status, 'completed');
+  assert.match(out.transcript.find((t) => t.type === 'wrap_up').reason, /token budget/);
+  assert.equal(out.transcript.filter((t) => t.type === 'tool_call' && !t.ok).length, 1, 'the read after wrap-up was refused');
+});

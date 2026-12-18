@@ -21,6 +21,7 @@ const held = (r) => r.conclusion === 'action_required';
 const gh = createGitHub({ token: ghToken(), repo: detectRepo() });
 const me = await gh.get('/user');
 const llm = await loadLlmSettings();
+const STARTED = Date.now();
 const doneJobs = new Map(); // completed runs never change: cache their jobs for good
 
 async function loadLlmSettings() {
@@ -44,7 +45,7 @@ async function jobsFor(run) {
   return jobs;
 }
 
-async function collect() {
+async function collect(all) {
   const [{ workflow_runs: runs }, prs] = await Promise.all([
     gh.get('/repos/{repo}/actions/runs?per_page=40'),
     gh.get('/repos/{repo}/pulls?state=all&sort=updated&direction=desc&per_page=8'),
@@ -54,12 +55,13 @@ async function collect() {
   const reviewsByPr = new Map(await Promise.all(prs.map(async (p) => [p.number, await gh.get(`/repos/{repo}/pulls/${p.number}/reviews?per_page=50`)])));
   const waiting = runs.filter((r) => r.name === 'Release' && r.status === 'waiting');
   const pendingByRun = new Map(await Promise.all(waiting.map(async (r) => [r.id, await gh.get(`/repos/{repo}/actions/runs/${r.id}/pending_deployments`)])));
-  return buildState({ runs, jobsByRun, prs, reviewsByPr, pendingByRun, me, repo: gh.repo, llm });
+  return buildState({ runs, jobsByRun, prs, reviewsByPr, pendingByRun, me, repo: gh.repo, llm, since: all ? 0 : STARTED });
 }
 
-async function state({ fresh = false } = {}) {
+async function state({ fresh = false, all = false } = {}) {
+  if (all) return collect(true);
   if (!fresh && snapshot && Date.now() - snapshot.at < 3000) return snapshot.data;
-  inflight ??= collect().then((data) => { snapshot = { at: Date.now(), data }; return data; }).finally(() => { inflight = null; });
+  inflight ??= collect(false).then((data) => { snapshot = { at: Date.now(), data }; return data; }).finally(() => { inflight = null; });
   return inflight;
 }
 
@@ -192,7 +194,7 @@ const server = createServer(async (req, res) => {
       return send(res, 200, { ...result, actor: me.login });
     }
 
-    if (url.pathname === '/api/state') return send(res, 200, { ...(await state({ fresh: url.searchParams.has('fresh') })), rate: gh.rate() });
+    if (url.pathname === '/api/state') return send(res, 200, { ...(await state({ fresh: url.searchParams.has('fresh'), all: url.searchParams.has('all') })), rate: gh.rate() });
     const pr = url.pathname.match(/^\/api\/pr\/(\d+)$/);
     if (pr) return send(res, 200, await prDetail(Number(pr[1])));
     if (url.pathname.startsWith('/api/')) return send(res, 404, { error: 'Not found' });

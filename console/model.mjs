@@ -78,7 +78,7 @@ function latest(runs = []) {
   return [...runs].sort((a, b) => Date.parse(b.created_at) - Date.parse(a.created_at))[0];
 }
 
-export function buildState({ runs, jobsByRun, prs, reviewsByPr, pendingByRun, me, repo, llm }) {
+export function buildState({ runs, jobsByRun, prs, reviewsByPr, pendingByRun, me, repo, llm, since = 0 }) {
   const triageRuns = runs.filter((r) => r.name === 'Agent Triage');
   // A completed run with no jobs never ran (e.g. a held pull_request run on a bot-opened PR that GitHub later failed): ignore it.
   const ranNothing = (r) => r.status === 'completed' && jobsByRun.has(r.id) && jobsByRun.get(r.id).length === 0;
@@ -162,5 +162,10 @@ export function buildState({ runs, jobsByRun, prs, reviewsByPr, pendingByRun, me
   }
 
   journeys.sort((a, b) => Date.parse(b.updatedAt) - Date.parse(a.updatedAt));
-  return { repo, me: { login: me.login, avatar: me.avatar_url }, llm, decisions, journeys: journeys.slice(0, 10), generatedAt: new Date().toISOString() };
+  // Show open PRs, the latest release and anything active since the console started (older history is in GitHub).
+  const latestRelease = journeys.find((j) => j.kind === 'release');
+  const shown = journeys.filter((j) => j.state === 'open' || j === latestRelease || Date.parse(j.updatedAt) >= since);
+  journeys.length = 0;
+  journeys.push(...shown);
+  return { repo, me: { login: me.login, avatar: me.avatar_url }, llm, decisions, journeys: journeys.slice(0, 10), since: since ? new Date(since).toISOString() : null, generatedAt: new Date().toISOString() };
 }
