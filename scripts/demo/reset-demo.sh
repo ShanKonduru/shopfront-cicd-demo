@@ -19,7 +19,7 @@ git fetch origin --tags --prune
 for b in $(git ls-remote --heads origin 'agent/*' | awk '{print $2}' | sed 's#refs/heads/##'); do
   git push origin --delete "$b"
 done
-git push --force origin demo-start:refs/heads/main
-git push --force origin demo-pr-savings:refs/heads/demo/pr-savings
-git push --force origin demo-pr-good:refs/heads/demo/pr-good
+git push --force origin "demo-start^{commit}:refs/heads/main"
+git push --force origin "demo-pr-savings^{commit}:refs/heads/demo/pr-savings"
+git push --force origin "demo-pr-good^{commit}:refs/heads/demo/pr-good"
 echo "Reset complete. The push to main starts a Release run that will end NO-GO (expected: the tax defect is present)."
