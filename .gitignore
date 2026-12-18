@@ -1,6 +1,7 @@
 node_modules/
 dist/
-reports/
+reports/*
+!reports/.gitkeep
 evidence/
 readiness/
 triage/

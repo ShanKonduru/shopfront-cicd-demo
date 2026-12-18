@@ -45,6 +45,7 @@ an application-code defect, propose the smallest correct fix to the application 
 `triage/diagnosis.json`:
 ```json
 {
+  "title": "short PR title, imperative, under 70 characters (e.g. Fix null check in order lookup)",
   "classification": "code_defect | test_defect | flaky_or_infrastructure | environment_or_config | unknown",
   "confidence": "high | medium | low",
   "failingGates": ["..."],

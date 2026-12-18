@@ -1,0 +1,108 @@
+# Shopfront: governed CI/CD with an agent in the loop
+
+A small three-tier e-commerce sample used to demonstrate one idea:
+
+> One change moves through **fixed quality gates**. A failed check blocks progression. An agent
+> diagnoses the failure from evidence and **proposes** a code-level repair. The **same, unchanged**
+> gates re-run, and a release-readiness decision (GO / NO-GO) is produced. Production promotion
+> stays behind human approval. The agent can never weaken, skip or edit the gates it must pass.
+
+The demo runs in **GitHub Actions** on a public sample app. It does not show or claim an Azure
+integration. The test commands and readiness rule are portable, so they can be mapped to Azure Pipelines later.
+
+## The application (three tiers)
+
+| Tier | Path | What it does |
+|---|---|---|
+| Frontend | `frontend/src` | Static storefront (browse, cart, checkout). Pure view logic in `cart-view.js` is unit-tested. |
+| API | `api/src` | Node HTTP API: `/health`, `/api/products`, `/api/quote`, `/api/orders`. Request validation. Serves the frontend. |
+| Backend + DB | `backend/src` | Pricing, discounts, shipping, tax (integer cents), order service, SQLite database (`node:sqlite`), **test payment stub**. |
+
+No third-party runtime dependencies. Needs Node 22.13+ (CI uses Node 24).
+
+```bash
+npm start                      # http://localhost:3000 (in-memory DB)
+npm test                       # static + unit + integration
+npm run verify:local           # smoke + core + extended regression against a local in-process server
+```
+
+## Gates (defined once, used everywhere)
+
+All three pipelines call the same reusable workflow, [`.github/workflows/_quality-gates.yml`](.github/workflows/_quality-gates.yml),
+with a profile from [`gates/policy.json`](gates/policy.json) (the protected policy file).
+
+| Gate | Check | Evidence |
+|---|---|---|
+| `build` | `npm ci`, compile-check all three tiers, package **one** immutable bundle (`.tgz`) + sha256 | `build-info.json`, digest |
+| `unit` | 28 unit tests across frontend, API and backend + coverage (min 80% lines / 70% branches) | counts, coverage |
+| `static` | syntax, secret patterns, dangerous APIs, `npm audit` (0 critical / 0 high allowed) | findings by severity |
+| `integration` | API contract + service-to-database tests against an ephemeral SQLite database | contract report |
+| `smoke` | deploy the bundle to an isolated environment (digest verified), health + critical journey | environment ID, result |
+| `regression-core` | 7 named scenarios on the checkout path: browse, quote, discount, free shipping, checkout, declined card, stock | named scenarios |
+| `regression-extended` | 16-case golden tax table across 8 jurisdictions (**nightly and release only**) | named scenarios |
+| **readiness** | aggregates all evidence against the policy and decides GO / NO-GO | readiness packet |
+
+Coverage counts the modules that the unit tests load. The HTTP server (`api/src/server.js`), the entry point and the browser bootstrap (`frontend/src/app.js`) are exercised by the integration, smoke and regression packs instead.
+
+**Decision rule** (from `gates/policy.json`): GO only when every required gate passed, evidence is complete,
+every deployed gate tested the same artifact digest that was built, and there are no unresolved
+critical findings. Anything else is NO-GO.
+
+| Profile | Trigger | Required gates |
+|---|---|---|
+| `pr` | `pull_request` ([PR Validation](.github/workflows/pr-validation.yml)) | build, unit, static, integration, smoke, regression-core |
+| `nightly` | `schedule` + `workflow_dispatch` ([Nightly Regression](.github/workflows/nightly-regression.yml)) | the above + regression-extended |
+| `release` | push to `main` ([Release](.github/workflows/release.yml)) | the above + regression-extended, then human-approved promotion |
+
+The PR suite and the extended regression pack have **intentionally different scopes**. The extended tax
+table is slower and broader, so it runs nightly and before release, not on every PR.
+
+## The agent: two triggers, one controlled path
+
+[`agent-triage.yml`](.github/workflows/agent-triage.yml) runs on `workflow_run` when **PR Validation** or
+**Nightly Regression** fails:
+
+1. **PR / check-in trigger.** A PR fails its required check, and merge is blocked. The agent reads the run's
+   evidence and the PR diff, then opens a remediation PR **into the PR's branch**. It also comments on the original PR.
+2. **Failed pipeline with no new PR.** A scheduled or manually started nightly run fails on `main`. The agent
+   reads the evidence and recent commits, then opens a remediation PR **into `main`**. "No PR" describes the
+   trigger. It is not an exception to code review.
+
+In both cases, the same gate workflow is then re-run on the remediation branch, and the result is posted on the
+remediation PR as **FIXED** or **STILL FAILING (human action required)**.
+
+### Guardrails (enforced by the pipeline, not by the agent's good behavior)
+
+| Guardrail | How |
+|---|---|
+| Gates, thresholds, policy and tests are read-only to the agent | `propose` job rejects any patch touching `.github/`, `gates/`, `tests/`, `scripts/`, `package*.json` ([policy](.github/agent/policy.json)); CODEOWNERS + ruleset protect them for humans too |
+| Only allowlisted application paths | patch paths must be under `frontend/src/`, `api/src/`, `backend/src/`; ≤ 3 files, ≤ 60 lines, text edits only |
+| Privilege separation | `diagnose` (runs code + agent) has **read-only** token and no GitHub credentials in the agent step; `propose` (write token) **never executes repo code**: it only validates and applies the patch with git |
+| Trusted origins only | same-repo runs only (no forks); agent config, prompt and scripts are loaded from the default branch, not from the failing commit |
+| No loops, no duplicates | ignores `agent/*` branches; one attempt per failed run (dedupe on `agent/fix-run-<run id>`); concurrency keyed by run id |
+| No self-approval / self-merge / direct push to `main` | agent identity can push `agent/*` branches and open PRs only; ruleset requires review + passing readiness check |
+| Non-code failures escalate | flaky, infrastructure, environment or test-defect classifications produce **human action required**, not a code change |
+| Agent/tooling failure ≠ software failure | if the agent cannot run, the triage outcome is `agent_failure`; the original run stays failed |
+| Audit trail | `agent-audit-<run id>` artifact: triggering run, evidence read, diagnosis, guard checks, files changed, patch hash, PR, rerun |
+| Disposable environments, stubbed payment | every deployed gate gets a fresh process + fresh database on a runner; payment is `tok_test_*` tokens only |
+
+## Release and promotion
+
+`Release` builds one candidate on `main`, runs the `release` profile against it, and publishes GO / NO-GO.
+Only a GO candidate reaches the `promote` job. That job waits for a **human approval** on the `production` environment,
+verifies that the artifact's sha256 is the one that earned GO, deploys that same bundle (no rebuild) to a
+production-like **demo** environment, smoke-tests it, and records the approver's identity.
+
+## Repository map
+
+```
+frontend/src  api/src  backend/src      application (agent may propose changes here only)
+tests/{unit,integration,smoke,regression/{core,extended}}
+gates/policy.json                       gate + release policy (protected)
+scripts/build.mjs, scripts/ci/*         build, deploy, evidence, readiness (protected)
+.github/workflows/*                     pipelines (protected)
+.github/agent/*                         agent prompt, permissions, guard, policy (protected)
+docs/SETUP.md                           one-time GitHub setup
+docs/DEMO-RUNBOOK.md                    18-minute live demo script, cues and fallbacks
+scripts/demo/*                          demo state: seed, open PRs, reset
+```

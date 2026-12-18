@@ -6,6 +6,7 @@
 //      RUN_ID, RUN_URL, WORKFLOW, WORKFLOW_FILE, MODE, HEAD_SHA, HEAD_BRANCH, BASE_BRANCH,
 //      PR_NUMBER, FIX_BRANCH, TOKEN_KIND (github_token | app), OUTPUT_DIR
 import { execFileSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import { appendFileSync, existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 
@@ -130,7 +131,7 @@ const files = numstat.map((f) => f.path);
 const linesChanged = numstat.reduce((n, f) => n + (f.added || 0) + (f.deleted || 0), 0);
 const protectedHits = files.filter((f) => policy.protectedPaths.some((p) => f === p || f.startsWith(p)));
 const outside = files.filter((f) => !policy.allowedPaths.some((p) => f.startsWith(p)));
-audit.patch = { files, linesChanged, sha256: sh('sha256sum', [PATCH]).split(' ')[0] };
+audit.patch = { files, linesChanged, sha256: createHash('sha256').update(patchText).digest('hex') };
 
 let ok = true;
 ok = check('no protected paths touched (tests, gates, workflows, scripts, package files)', protectedHits.length === 0, protectedHits.join(', ')) && ok;
@@ -152,9 +153,11 @@ if (!ok) {
   finish('human_action_required', 'The agent\'s proposed change violated the remediation policy and was rejected. Nothing was pushed.');
 }
 audit.guard.verdict = 'accepted';
+if (env.DRY_RUN === '1') finish('proposed', 'DRY RUN: patch accepted by the guard; nothing was committed or pushed.');
 
 // 4. Commit to a remediation branch and open a PR. The agent identity can propose; it cannot merge.
-const title = `Agent fix: ${diagnosis.rootCause.split(/[.\n]/)[0].slice(0, 90)}`;
+const shortTitle = (diagnosis.title ?? diagnosis.rootCause.split(/\.\s|\n/)[0]).slice(0, 90);
+const title = `Agent fix: ${shortTitle}`;
 sh('git', ['-C', 'fix-worktree', 'apply', '--index', PATCH]);
 sh('git', ['-C', 'fix-worktree', '-c', 'user.name=ci-remediation-agent', '-c', 'user.email=41898282+github-actions[bot]@users.noreply.github.com',
   'commit', '-m', title, '-m', diagnosis.fixSummary ?? '', '-m',
