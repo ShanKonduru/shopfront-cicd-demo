@@ -1,7 +1,8 @@
 # Failure event -> agent triage. Runs from the default branch (trusted definition) whenever a
 # routed workflow fails. Three jobs with deliberately separated privileges:
 #   eligibility  read-only    is this run allowed to reach the agent? (trusted origin, no loops, dedupe)
-#   diagnose     read-only    collect evidence, run the agent; produces diagnosis + patch. No write token.
+#   diagnose     read-only    collect evidence, run the registered agent (LLM chosen by the factory);
+#                             produces diagnosis + patch. No GitHub write token.
 #   propose      write        validate the patch against policy, push a branch, open a PR, re-run gates.
 #                             Never executes repository code.
 name: Agent Triage
@@ -38,6 +39,7 @@ jobs:
       base_branch: ${{ steps.check.outputs.base_branch }}
       pr_number: ${{ steps.check.outputs.pr_number }}
       fix_branch: ${{ steps.check.outputs.fix_branch }}
+      agent: ${{ steps.check.outputs.agent }}
     steps:
       - uses: actions/checkout@v4 # default branch = trusted policy and scripts
         with: { persist-credentials: false, sparse-checkout: .github/agent }
@@ -64,6 +66,7 @@ jobs:
       HEAD_BRANCH: ${{ needs.eligibility.outputs.head_branch }}
       BASE_BRANCH: ${{ needs.eligibility.outputs.base_branch }}
       PR_NUMBER: ${{ needs.eligibility.outputs.pr_number }}
+      AGENT_ID: ${{ needs.eligibility.outputs.agent }}
     steps:
       - name: Check out the failing commit (same-repo only; enforced by eligibility)
         uses: actions/checkout@v4
@@ -77,31 +80,38 @@ jobs:
       - name: Collect evidence from the failed run
         env: { GH_TOKEN: '${{ github.token }}' }
         run: bash .trusted/.github/agent/scripts/collect-evidence.sh
-      - name: Install Claude Code
-        run: npm install -g @anthropic-ai/claude-code
-      - name: Run remediation agent (no GitHub credentials in this step)
+      - name: Install agent runtime (locked dependencies, from the default branch)
+        run: npm ci --prefix .trusted/.github/agent/runtime
+      - name: Run registered agent (LLM keys only; no GitHub credentials in this step)
         id: agent
         continue-on-error: true
         env:
-          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+          # Factory selection: agents.json llm override > AGENT_LLM_PROVIDER > DEFAULT_LLM_PROVIDER > azure
+          DEFAULT_LLM_PROVIDER: ${{ vars.DEFAULT_LLM_PROVIDER || 'azure' }}
+          AGENT_LLM_PROVIDER: ${{ vars.AGENT_LLM_PROVIDER }}
           AGENT_MODEL: ${{ vars.AGENT_MODEL }}
+          AZURE_API_KEY: ${{ secrets.AZURE_API_KEY }}
+          AZURE_ENDPOINT: ${{ secrets.AZURE_ENDPOINT }}
+          AZURE_DEPLOYMENT: ${{ vars.AZURE_DEPLOYMENT }}
+          AZURE_API_VERSION: ${{ vars.AZURE_API_VERSION }}
+          AZURE_OPENAI_TEMPERATURE: ${{ vars.AZURE_OPENAI_TEMPERATURE }}
+          OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
+          OPENAI_MODEL: ${{ vars.OPENAI_MODEL }}
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+          ANTHROPIC_MODEL: ${{ vars.ANTHROPIC_MODEL }}
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          GEMINI_MODEL: ${{ vars.GEMINI_MODEL }}
+          OLLAMA_BASE_URL: ${{ vars.OLLAMA_BASE_URL }}
+          OLLAMA_MODEL: ${{ vars.OLLAMA_MODEL }}
         run: |
-          test -n "$ANTHROPIC_API_KEY" || { echo "::error::ANTHROPIC_API_KEY secret is not configured"; exit 1; }
-          node .trusted/.github/agent/scripts/render-prompt.mjs .trusted/.github/agent/prompt.md > "$RUNNER_TEMP/prompt.txt"
-          budget=$(node -p "require('./.trusted/.github/agent/policy.json').limits.agentBudgetUsd")
-          claude -p "$(cat "$RUNNER_TEMP/prompt.txt")" \
-            --settings .trusted/.github/agent/claude-settings.json \
-            --permission-mode acceptEdits \
-            --max-budget-usd "$budget" \
-            ${AGENT_MODEL:+--model "$AGENT_MODEL"} \
-            --output-format json > "$RUNNER_TEMP/agent-result.json"
-          node -e 'const r=require(process.argv[1]); console.log(`agent finished: ${r.subtype ?? r.type}, turns=${r.num_turns}, cost=$${(r.total_cost_usd ?? 0).toFixed(2)}`); if (r.is_error) process.exit(1)' "$RUNNER_TEMP/agent-result.json"
-          test -f triage/diagnosis.json || { echo "::error::agent did not write triage/diagnosis.json"; exit 1; }
+          node .trusted/.github/agent/runtime/run-agent.mjs --repo . --result "$RUNNER_TEMP/agent-result.json"
+          test -f triage/diagnosis.json || { echo "::error::agent did not submit a diagnosis"; exit 1; }
       - name: Capture proposed patch (application changes only; guard re-checks in propose job)
         if: always()
         run: |
           mkdir -p agent-output
-          git add -A -- . ':!triage' ':!.trusted'
+          git add -A
+          git reset -q -- triage .trusted agent-output 2>/dev/null || true
           git diff --cached --binary > agent-output/fix.patch
           cp triage/diagnosis.json triage/diagnosis.md agent-output/ 2>/dev/null || true
           cp "$RUNNER_TEMP/agent-result.json" agent-output/ 2>/dev/null || true

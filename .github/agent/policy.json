@@ -1,14 +1,32 @@
 {
-  "description": "Guardrails for the CI remediation agent. Enforced by the propose job (not by the agent). Protected by CODEOWNERS.",
+  "description": "Guardrails for the CI remediation agents. Enforced by the propose job (not by the agents). Each routed workflow names an agent from agents.json. Protected by CODEOWNERS.",
   "enabled": true,
   "triggerWorkflows": {
-    "PR Validation": { "workflowFile": "pr-validation.yml", "mode": "pr" },
-    "Nightly Regression": { "workflowFile": "nightly-regression.yml", "mode": "pipeline" }
+    "PR Validation": {
+      "workflowFile": "pr-validation.yml",
+      "mode": "pr",
+      "agent": "code-remediation"
+    },
+    "Nightly Regression": {
+      "workflowFile": "nightly-regression.yml",
+      "mode": "pipeline",
+      "agent": "code-remediation"
+    }
   },
-  "trustedEvents": ["pull_request", "schedule", "workflow_dispatch"],
-  "ignoreBranchPrefixes": ["agent/"],
+  "trustedEvents": [
+    "pull_request",
+    "schedule",
+    "workflow_dispatch"
+  ],
+  "ignoreBranchPrefixes": [
+    "agent/"
+  ],
   "remediationBranchPrefix": "agent/fix-run-",
-  "allowedPaths": ["frontend/src/", "api/src/", "backend/src/"],
+  "allowedPaths": [
+    "frontend/src/",
+    "api/src/",
+    "backend/src/"
+  ],
   "protectedPaths": [
     ".github/",
     "gates/",
@@ -21,8 +39,9 @@
   "limits": {
     "maxFilesChanged": 3,
     "maxLinesChanged": 60,
-    "attemptsPerFailedRun": 1,
-    "agentBudgetUsd": 3
+    "attemptsPerFailedRun": 1
   },
-  "acceptedClassifications": ["code_defect"]
+  "acceptedClassifications": [
+    "code_defect"
+  ]
 }

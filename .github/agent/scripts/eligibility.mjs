@@ -20,6 +20,7 @@ const out = {
   base_branch: run.pull_requests?.[0]?.base?.ref ?? '',
   mode: policy.triggerWorkflows[run.name]?.mode ?? '',
   workflow_file: policy.triggerWorkflows[run.name]?.workflowFile ?? '',
+  agent: policy.triggerWorkflows[run.name]?.agent ?? '',
   fix_branch: `${policy.remediationBranchPrefix}${run.id}`,
 };
 

@@ -35,6 +35,13 @@ const audit = {
   recommendation: null,
 };
 
+const agentRun = readJson(`${OUT}/agent-result.json`);
+audit.agent = agentRun
+  ? { id: agentRun.agent, provider: agentRun.provider, model: agentRun.model, status: agentRun.status, reason: agentRun.reason,
+      toolCalls: agentRun.toolCalls, usage: agentRun.usage, toolTranscript: (agentRun.transcript ?? []).filter((t) => t.type === 'tool_call').map((t) => `${t.ok ? 'ok' : 'refused'} ${t.name} ${JSON.stringify(t.args)}`.slice(0, 200)) }
+  : null;
+const agentLabel = audit.agent ? `\`${audit.agent.id}\` agent on ${audit.agent.provider} / ${audit.agent.model}` : 'remediation agent';
+
 if (existsSync(`${OUT}/evidence-index.txt`)) {
   audit.evidenceRead = readFileSync(`${OUT}/evidence-index.txt`, 'utf8').split('\n').filter(Boolean);
 }
@@ -47,7 +54,7 @@ function finish(outcome, recommendation) {
   const lines = [
     `## ${icon} Agent triage outcome: \`${outcome}\``,
     '',
-    `Triggering run: [${env.WORKFLOW} ${env.RUN_ID}](${triggerRunUrl}) · mode \`${env.MODE}\` · commit \`${env.HEAD_SHA.slice(0, 7)}\``,
+    `Triggering run: [${env.WORKFLOW} ${env.RUN_ID}](${triggerRunUrl}) · mode \`${env.MODE}\` · commit \`${env.HEAD_SHA.slice(0, 7)}\` · ${agentLabel}`,
     '',
     `**Recommendation:** ${recommendation}`,
     '',
@@ -161,12 +168,12 @@ const title = `Agent fix: ${shortTitle}`;
 sh('git', ['-C', 'fix-worktree', 'apply', '--index', PATCH]);
 sh('git', ['-C', 'fix-worktree', '-c', 'user.name=ci-remediation-agent', '-c', 'user.email=41898282+github-actions[bot]@users.noreply.github.com',
   'commit', '-m', title, '-m', diagnosis.fixSummary ?? '', '-m',
-  `Triggered-by: ${triggerRunUrl}\nTriage-run: ${triageRunUrl}\nClassification: ${diagnosis.classification} (${diagnosis.confidence})`]);
+  `Triggered-by: ${triggerRunUrl}\nTriage-run: ${triageRunUrl}\nAgent: ${audit.agent?.id ?? 'unknown'} (${audit.agent?.provider ?? '?'}/${audit.agent?.model ?? '?'})\nClassification: ${diagnosis.classification} (${diagnosis.confidence})`]);
 sh('git', ['-C', 'fix-worktree', 'push', 'origin', `HEAD:refs/heads/${env.FIX_BRANCH}`]);
 
 const diagMd = existsSync(`${OUT}/diagnosis.md`) ? readFileSync(`${OUT}/diagnosis.md`, 'utf8') : diagnosis.rootCause;
 const body = [
-  `> 🤖 **Proposed by the CI remediation agent** for failed run [${env.WORKFLOW} ${env.RUN_ID}](${triggerRunUrl}).`,
+  `> 🤖 **Proposed by the ${agentLabel}** for failed run [${env.WORKFLOW} ${env.RUN_ID}](${triggerRunUrl}).`,
   `> The agent cannot approve or merge this PR. A human reviewer decides.`,
   '',
   diagMd,

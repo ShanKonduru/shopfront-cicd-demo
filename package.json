@@ -17,6 +17,8 @@
     "test:regression": "node --test --test-concurrency=1 --test-reporter=spec --test-reporter-destination=stdout --test-reporter=./scripts/ci/evidence-reporter.mjs --test-reporter-destination=reports/regression-core.json \"tests/regression/core/*.test.js\"",
     "test:regression:extended": "node --test --test-concurrency=1 --test-reporter=spec --test-reporter-destination=stdout --test-reporter=./scripts/ci/evidence-reporter.mjs --test-reporter-destination=reports/regression-extended.json \"tests/regression/extended/*.test.js\"",
     "test": "npm run static && npm run test:unit && npm run test:integration",
-    "verify:local": "node scripts/verify-local.mjs"
+    "verify:local": "node scripts/verify-local.mjs",
+    "test:agent": "npm test --prefix .github/agent/runtime",
+    "agent:list": "node .github/agent/runtime/run-agent.mjs --list"
   }
 }

@@ -30,6 +30,7 @@ const CODE_RULES = [
 function walk(dir) {
   try {
     return readdirSync(dir).flatMap((name) => {
+      if (name === 'node_modules' || name === '.git') return [];
       const path = join(dir, name);
       return statSync(path).isDirectory() ? walk(path) : [path];
     });

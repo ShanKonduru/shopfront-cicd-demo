@@ -1,6 +1,6 @@
 # One-time setup (GitHub)
 
-About 15 minutes. You need a GitHub account with `gh` logged in and an Anthropic API key.
+About 15 minutes. You need a GitHub account with `gh` logged in and access to an LLM (the demo uses Azure OpenAI `gpt-4.1`).
 
 ## 1. Create the public repository and push everything
 
@@ -36,16 +36,29 @@ The script sets these, which you can also set by hand:
 
 Also recommended: Settings → Actions → General → **Require approval for all outside collaborators** on fork PRs.
 
-## 3. Secrets and variables
+## 3. LLM configuration (secrets and variables)
+
+The agent's LLM is chosen by the factory (see README → *The agents*). For the demo it is **Azure OpenAI `gpt-4.1`**.
+Copy the settings from your local `.env`. Keys and endpoints become secrets, the rest become variables, and no value is printed:
 
 ```bash
-gh secret set ANTHROPIC_API_KEY          # paste a key from a workspace with a low spend limit
-gh variable set AGENT_MODEL --body claude-opus-5-5   # optional; omit to use the Claude Code default
+bash scripts/demo/set-llm-config.sh .env
 ```
 
-The agent step runs code from same-repo branches (it runs the test suites to check its fix), so it can see
-`ANTHROPIC_API_KEY`. Use a key that is dedicated to this demo and has a spend limit. No GitHub write credential
-is ever present in that step.
+| Name | Kind | Demo value / meaning |
+|---|---|---|
+| `DEFAULT_LLM_PROVIDER` | variable | `AZURE` (also: `OPENAI`, `ANTHROPIC`, `GEMINI`, `OLLAMA`) |
+| `AZURE_API_KEY`, `AZURE_ENDPOINT` | secrets | Azure OpenAI resource key and endpoint |
+| `AZURE_DEPLOYMENT`, `AZURE_API_VERSION`, `AZURE_OPENAI_TEMPERATURE` | variables | `gpt-4.1`, the API version, and an optional temperature |
+| `AGENT_LLM_PROVIDER`, `AGENT_MODEL` | variables, optional | Override the provider or model for every agent without editing `agents.json` |
+| `OPENAI_API_KEY`, `ANTHROPIC_API_KEY`, `GEMINI_API_KEY` | secrets, optional | Only needed if you switch to that provider |
+
+To switch the whole demo to another LLM, change `DEFAULT_LLM_PROVIDER` (and set that provider's key). To pin one agent to an LLM,
+set `"llm": { "provider": "anthropic", "model": "claude-opus-5-5" }` on it in `.github/agent/agents.json`.
+
+LLM keys are present only in the agent step. Checks the agent runs (unit tests, regression) are started with a scrubbed
+environment, so repository code cannot read the keys. Still, use a key dedicated to this demo, with quota or spend limits.
+Never commit `.env` (it is in `.gitignore`).
 
 Optional: `AGENT_GH_TOKEN`, a **GitHub App** installation token or fine-grained token scoped to this repository
 (contents and pull requests: write). With it, the agent's PRs trigger `pull_request` workflows directly.
@@ -61,10 +74,10 @@ tests, workflows or policy needs the gate owner's review as well.
 
 ## 5. Verify before the first rehearsal
 
-- [ ] Actions tab shows 5 workflows: PR Validation, Nightly Regression, Release, Agent Triage, Quality Gates (reusable)
+- [ ] Actions tab shows 6 workflows: PR Validation, Nightly Regression, Release, Agent Triage, Agent Runtime CI, Quality Gates (reusable)
 - [ ] The first push to `main` (at `demo-start`) ran **Release** and ended **NO-GO**, failing only `regression-extended`. This is expected.
 - [ ] `bash scripts/demo/open-pr.sh good`: all PR checks pass, a readiness comment shows **GO**. Close the PR afterwards.
 - [ ] Merge is blocked on a PR whose readiness check failed (try it on the defect PR in rehearsal)
 - [ ] `production` environment shows the required reviewers
-- [ ] `ANTHROPIC_API_KEY` is set (`gh secret list`)
+- [ ] `gh secret list` shows `AZURE_API_KEY` and `AZURE_ENDPOINT`; `gh variable list` shows `DEFAULT_LLM_PROVIDER` and `AZURE_DEPLOYMENT`
 - [ ] A full rehearsal of `docs/DEMO-RUNBOOK.md`, then `bash scripts/demo/reset-demo.sh`

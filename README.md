@@ -57,7 +57,32 @@ critical findings. Anything else is NO-GO.
 The PR suite and the extended regression pack have **intentionally different scopes**. The extended tax
 table is slower and broader, so it runs nightly and before release, not on every PR.
 
-## The agent: two triggers, one controlled path
+## The agents: registry, LLM factory, sandboxed tools
+
+The agents are not tied to one LLM vendor. Everything lives in `.github/agent/` (protected configuration):
+
+| Piece | File | Role |
+|---|---|---|
+| Agent registry | [`agents.json`](.github/agent/agents.json) | Declares each agent: its prompt, allowed tools, whether it may edit code, an optional LLM override, and limits. Ships with `code-remediation` (diagnose + fix) and `diagnose-only` (read-only triage). |
+| Routing | [`policy.json`](.github/agent/policy.json) → `triggerWorkflows.<workflow>.agent` | Which agent handles a failure of which workflow |
+| LLM factory | [`runtime/llm/factory.mjs`](.github/agent/runtime/llm/factory.mjs) | Builds the client: **Azure OpenAI** (default; the demo uses `gpt-4.1`), OpenAI, Anthropic (Claude), Gemini and Ollama built in. `registerProvider()` adds more. |
+| Adapters | `runtime/llm/openai-compatible.mjs`, `runtime/llm/anthropic.mjs` | Official SDKs (`openai`, `@anthropic-ai/sdk`). Each adapter keeps the conversation in its provider's own format. |
+| Tools | [`runtime/tools.mjs`](.github/agent/runtime/tools.mjs) | No shell. `read_file`, `list_files`, `search`, `git_log`/`git_show`/`git_diff`, `run_check` (named checks only, with credentials stripped from the environment), `edit_file` (allowlisted paths only), `submit_diagnosis` |
+| Loop + CLI | `runtime/agent-loop.mjs`, `runtime/run-agent.mjs` | Provider-neutral tool loop with turn, tool-call and token limits; writes `agent-result.json` (provider, model, usage, tool transcript) |
+
+**Choosing the LLM.** The provider comes from the first of these that is set: the agent's `llm.provider` in `agents.json` →
+repo variable `AGENT_LLM_PROVIDER` → `DEFAULT_LLM_PROVIDER` → `azure`. The model comes from the agent's `llm.model` →
+`AGENT_MODEL` → the provider's own setting (`AZURE_DEPLOYMENT`, `OPENAI_MODEL`, `ANTHROPIC_MODEL` (default `claude-opus-5-5`), `GEMINI_MODEL`, `OLLAMA_MODEL`).
+Switching vendors is a configuration change. The guardrails, evidence and PR flow stay the same.
+
+```bash
+npm run agent:list                         # show registered agents
+npm run test:agent                         # runtime tests (scripted fake LLM, no network)
+# run an agent locally against a prepared triage/ folder, using your local .env:
+node .github/agent/runtime/run-agent.mjs --agent code-remediation --repo . --env-file .env
+```
+
+## Two triggers, one controlled path
 
 [`agent-triage.yml`](.github/workflows/agent-triage.yml) runs on `workflow_run` when **PR Validation** or
 **Nightly Regression** fails:
@@ -77,13 +102,13 @@ remediation PR as **FIXED** or **STILL FAILING (human action required)**.
 |---|---|
 | Gates, thresholds, policy and tests are read-only to the agent | `propose` job rejects any patch touching `.github/`, `gates/`, `tests/`, `scripts/`, `package*.json` ([policy](.github/agent/policy.json)); CODEOWNERS + ruleset protect them for humans too |
 | Only allowlisted application paths | patch paths must be under `frontend/src/`, `api/src/`, `backend/src/`; ≤ 3 files, ≤ 60 lines, text edits only |
-| Privilege separation | `diagnose` (runs code + agent) has **read-only** token and no GitHub credentials in the agent step; `propose` (write token) **never executes repo code**: it only validates and applies the patch with git |
+| Privilege separation | `diagnose` (runs code + agent) has a **read-only** token and no GitHub credentials in the agent step. Checks that the agent starts run with LLM keys **removed** from their environment. `propose` (write token) **never executes repo code**: it only validates and applies the patch with git |
 | Trusted origins only | same-repo runs only (no forks); agent config, prompt and scripts are loaded from the default branch, not from the failing commit |
 | No loops, no duplicates | ignores `agent/*` branches; one attempt per failed run (dedupe on `agent/fix-run-<run id>`); concurrency keyed by run id |
 | No self-approval / self-merge / direct push to `main` | agent identity can push `agent/*` branches and open PRs only; ruleset requires review + passing readiness check |
 | Non-code failures escalate | flaky, infrastructure, environment or test-defect classifications produce **human action required**, not a code change |
 | Agent/tooling failure ≠ software failure | if the agent cannot run, the triage outcome is `agent_failure`; the original run stays failed |
-| Audit trail | `agent-audit-<run id>` artifact: triggering run, evidence read, diagnosis, guard checks, files changed, patch hash, PR, rerun |
+| Audit trail | `agent-audit-<run id>` artifact: triggering run, agent id + LLM provider/model + token usage, every tool call, evidence read, diagnosis, guard checks, files changed, patch hash, PR, rerun |
 | Disposable environments, stubbed payment | every deployed gate gets a fresh process + fresh database on a runner; payment is `tok_test_*` tokens only |
 
 ## Release and promotion

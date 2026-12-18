@@ -1,0 +1,22 @@
+{
+  "$comment": "Agent registry. Protected configuration (CODEOWNERS). Each failing workflow is routed to an agent in policy.json -> triggerWorkflows.<name>.agent. 'llm' is optional: omit it to use the default provider (DEFAULT_LLM_PROVIDER) and its model; set provider/model to pin an agent to a specific LLM.",
+  "defaultAgent": "code-remediation",
+  "agents": {
+    "code-remediation": {
+      "description": "Diagnoses a failed pipeline run from evidence and, for application-code defects, proposes a minimal fix in allowlisted paths.",
+      "prompt": "prompts/code-remediation.md",
+      "allowEdits": true,
+      "tools": ["list_files", "read_file", "search", "git_log", "git_show", "git_diff", "run_check", "edit_file", "submit_diagnosis"],
+      "llm": {},
+      "limits": { "maxTurns": 40, "maxToolCalls": 80, "maxTotalTokens": 800000 }
+    },
+    "diagnose-only": {
+      "description": "Read-only triage: classifies the failure and explains the root cause with evidence. Never changes code; a human applies any fix.",
+      "prompt": "prompts/diagnose-only.md",
+      "allowEdits": false,
+      "tools": ["list_files", "read_file", "search", "git_log", "git_show", "run_check", "submit_diagnosis"],
+      "llm": {},
+      "limits": { "maxTurns": 30, "maxToolCalls": 60, "maxTotalTokens": 500000 }
+    }
+  }
+}

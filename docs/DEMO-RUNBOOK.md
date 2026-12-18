@@ -9,7 +9,7 @@ Agent Triage ≈ __ min · Nightly Regression ≈ __ min · Release (until appro
 ## Before the session (T-60 to T-10 minutes)
 
 - [ ] `bash scripts/demo/reset-demo.sh`. Afterwards `main` = `demo-start`, there are no open demo or agent PRs, and the latest Release run is NO-GO.
-- [ ] `gh secret list` shows `ANTHROPIC_API_KEY`. Check that the key's workspace has budget left.
+- [ ] `gh secret list` shows `AZURE_API_KEY` and `AZURE_ENDPOINT`, and `gh variable list` shows `AZURE_DEPLOYMENT=gpt-4.1`. Check the Azure deployment's quota.
 - [ ] Open these tabs: repo home · Actions · `gates/policy.json` · `.github/agent/policy.json` · `tests/regression/extended/tax-jurisdictions.test.js`
 - [ ] Have the fallback recording and screenshots ready (one per segment), labeled **"Recorded rehearsal, <date>"**
 - [ ] Check githubstatus.com. If Actions is degraded, plan to use the recording and say so.
@@ -58,12 +58,14 @@ the artifact digest. Nobody can override that from this PR."
 
 **Show:** Actions → **Agent Triage** (started by the failure event, with no human action).
 1. *Route failure to agent?* The eligibility checklist: same repo, trusted event, not an agent branch, not already handled.
-2. *Agent diagnosis (read-only)*. The job summary shows the diagnosis: root cause in `backend/src/pricing.js`
+2. *Agent diagnosis (read-only)*. The log shows which agent ran and on which LLM (`agent=code-remediation provider=azure model=gpt-4.1`) and every tool call it made. The job summary shows the diagnosis: root cause in `backend/src/pricing.js`
    (tax computed before the discount), the evidence it used, and its local pre-check.
 3. *Guarded proposal (write)*. The guardrail checklist: no protected paths, only allowlisted paths, size limits, patch applies.
 
 **Show:** the new PR **"🤖 Agent fix: …"** into `demo/pr-savings`, and the agent's comment on the original PR.
 Open *Files changed*: only `backend/src/pricing.js`.
+
+**Say:** "The agent is defined in a registry and its LLM comes from a factory. Today it's GPT-4.1 on Azure. Switching to Claude, Gemini or a local model is a configuration change, and the guardrails don't change."
 
 **Say (the key point):** "The agent changed application code only. The tests, gate YAML and thresholds are
 untouched, and the pipeline checked that, not just the agent. It can't merge this PR or approve it. It proposed the fix
