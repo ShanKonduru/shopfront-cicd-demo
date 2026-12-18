@@ -10,3 +10,8 @@ agent-output/
 fix-worktree/
 _prep/
 *.db
+
+# local secrets: never commit
+.env
+.env.*
+!.env.example
