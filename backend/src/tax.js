@@ -25,5 +25,5 @@ export function computeTax(taxableCents, jurisdiction) {
   }
   const ppm = TAX_RATES_PPM[jurisdiction];
   // Pure integer arithmetic: no helper call or float rounding in the checkout hot path.
-  return Math.floor((taxableCents * ppm) / 1_000_000);
+  return Math.round((taxableCents * ppm) / 1_000_000);
 }

@@ -40,10 +40,10 @@ export function shippingFor(merchandiseCents) {
 // savingsCents = discount + any shipping we waived, shown to the customer as "You saved".
 export function quote(lines, { discountCode, jurisdiction }) {
   const subtotalCents = subtotal(lines);
-  const taxCents = computeTax(subtotalCents, jurisdiction);
   const discountCents = discountFor(subtotalCents, discountCode);
   const merchandiseCents = subtotalCents - discountCents;
   const shippingCents = shippingFor(merchandiseCents);
+  const taxCents = computeTax(merchandiseCents, jurisdiction);
   const waivedShippingCents = merchandiseCents > 0 && shippingCents === 0 ? FLAT_SHIPPING_CENTS : 0;
   return {
     subtotalCents,
