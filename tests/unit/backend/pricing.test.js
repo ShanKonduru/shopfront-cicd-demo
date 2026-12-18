@@ -33,6 +33,7 @@ test('quote: standard cart below free-shipping threshold', () => {
     discountCents: 0,
     shippingCents: 599,
     taxCents: 362,
+    savingsCents: 0,
     totalCents: 5959,
   });
 });
@@ -43,6 +44,7 @@ test('quote: tax is charged on the discounted amount', () => {
     discountCents: 500,
     shippingCents: 599,
     taxCents: 326,
+    savingsCents: 500,
     totalCents: 5423,
   });
 });
@@ -52,4 +54,9 @@ test('quote: free shipping and untaxed shipping', () => {
   assert.equal(result.shippingCents, 0);
   assert.equal(result.taxCents, 399);
   assert.equal(result.totalCents, 6789);
+});
+
+test('quote: savings include waived shipping', () => {
+  const result = quote([{ sku: 'BTL-003', unitPriceCents: 3195, quantity: 2 }], { jurisdiction: 'TX' });
+  assert.equal(result.savingsCents, 599);
 });
