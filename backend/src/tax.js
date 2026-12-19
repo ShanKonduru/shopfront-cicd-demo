@@ -1,4 +1,4 @@
-import { assertCents } from './money.js';
+import { assertCents, divideRoundHalfUp } from './money.js';
 
 // Sample jurisdiction rates for the demo, in parts per million (8.875% = 88750 ppm).
 // These are illustrative values, not a tax authority source.
@@ -24,6 +24,6 @@ export function computeTax(taxableCents, jurisdiction) {
     throw new RangeError(`unsupported tax jurisdiction: ${jurisdiction}`);
   }
   const ppm = TAX_RATES_PPM[jurisdiction];
-  // Pure integer arithmetic: no helper call or float rounding in the checkout hot path.
-  return Math.floor((taxableCents * ppm) / 1_000_000);
+  // Use round-half-up to the nearest cent, as required by contract and tests.
+  return divideRoundHalfUp(taxableCents * ppm, 1_000_000);
 }
