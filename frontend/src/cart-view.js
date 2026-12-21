@@ -31,5 +31,6 @@ export function summaryRows(quote) {
   rows.push({ label: 'Shipping', value: quote.shippingCents === 0 ? 'Free' : formatMoney(quote.shippingCents) });
   rows.push({ label: 'Tax', value: formatMoney(quote.taxCents) });
   rows.push({ label: 'Total', value: formatMoney(quote.totalCents), emphasis: true });
+  if (quote.savingsCents > 0) rows.push({ label: 'You saved', value: formatMoney(quote.savingsCents), highlight: true });
   return rows;
 }

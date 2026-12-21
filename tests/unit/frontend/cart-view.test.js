@@ -21,15 +21,16 @@ test('cart add, merge, remove and count', () => {
 });
 
 test('summaryRows shows discount and free shipping', () => {
-  const rows = summaryRows({ subtotalCents: 6390, discountCents: 639, shippingCents: 0, taxCents: 359, totalCents: 6110 });
+  const rows = summaryRows({ subtotalCents: 6390, discountCents: 639, shippingCents: 0, taxCents: 359, savingsCents: 1238, totalCents: 6110 });
   assert.deepEqual(rows.map((r) => [r.label, r.value]), [
     ['Subtotal', '$63.90'],
     ['Discount', '-$6.39'],
     ['Shipping', 'Free'],
     ['Tax', '$3.59'],
     ['Total', '$61.10'],
+    ['You saved', '$12.38'],
   ]);
-  assert.equal(rows.at(-1).emphasis, true);
+  assert.equal(rows.find((r) => r.label === 'Total').emphasis, true);
 });
 
 test('summaryRows omits a zero discount', () => {
